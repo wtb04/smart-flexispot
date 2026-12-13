@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -142,6 +143,57 @@ std::size_t take_header(char *data, std::size_t size, std::size_t count, void *i
     return len;
 }
 
+// SIM_RECORD=DIR keeps every answer in DIR; SIM_REPLAY=DIR answers from what
+// was kept there and reaches nothing, so a picture can be taken again of the
+// same sky. A file is named by a hash of its address, never the address, which
+// can carry a key.
+std::string kept_as(const char *dir, const std::string &url)
+{
+    std::uint64_t hash = 14695981039346656037ull;  // FNV-1a
+    for (const unsigned char c : url) {
+        hash = (hash ^ c) * 1099511628211ull;
+    }
+    char name[32];
+    std::snprintf(name, sizeof(name), "%016llx.answer", static_cast<unsigned long long>(hash));
+    return std::string(dir) + "/" + name;
+}
+
+bool replayed(const char *dir, const std::string &url, Received &got, Exchange &out)
+{
+    std::FILE *f = std::fopen(kept_as(dir, url).c_str(), "rb");
+    if (f == nullptr) {
+        std::printf("W (net) nothing recorded for %s\n", origin_of(url).c_str());
+        out.error = -1;
+        return true;
+    }
+    int status = 0;
+    if (std::fscanf(f, "%d\n", &status) == 1) {
+        char buffer[16384];
+        for (std::size_t n; (n = std::fread(buffer, 1, sizeof(buffer), f)) > 0;) {
+            take_body(buffer, 1, n, &got);
+        }
+        out.status = status;
+    } else {
+        out.error = -1;
+    }
+    std::fclose(f);
+    out.body   = got.body.c_str();
+    out.length = got.body.size();
+    return true;
+}
+
+void record(const char *dir, const std::string &url, const Exchange &out)
+{
+    const std::string path = kept_as(dir, url);
+    const std::string part = path + ".part";
+    if (std::FILE *f = std::fopen(part.c_str(), "wb")) {
+        std::fprintf(f, "%d\n", out.status);
+        std::fwrite(out.body, 1, out.length, f);
+        std::fclose(f);
+        std::rename(part.c_str(), path.c_str());  // whole or not at all, with three workers
+    }
+}
+
 Exchange send(const HostConfig &config, const Running &running, Received &got)
 {
     const Request    &request = running.request;
@@ -154,6 +206,19 @@ Exchange send(const HostConfig &config, const Running &running, Received &got)
         out.error = -1;
         return out;
     }
+    got.limit = request.max_body;
+    if (const char *dir = std::getenv("SIM_REPLAY"); dir != nullptr && replayed(dir, url, got, out)) {
+        return out;
+    }
+    // Recording keeps the first answer and gives it again, so every picture
+    // sees the one sky, and the photos of what is in it are what gets fetched.
+    if (const char *dir = std::getenv("SIM_RECORD"); dir != nullptr) {
+        if (std::FILE *f = std::fopen(kept_as(dir, url).c_str(), "rb")) {
+            std::fclose(f);
+            replayed(dir, url, got, out);
+            return out;
+        }
+    }
     CURL *curl = curl_easy_init();
     if (curl == nullptr) {
         out.error = -1;
@@ -165,7 +230,6 @@ Exchange send(const HostConfig &config, const Running &running, Received &got)
         headers         = curl_slist_append(headers, std::string(line, end != nullptr ? end : line + std::strlen(line)).c_str());
         line            = end != nullptr ? end + 1 : nullptr;
     }
-    got.limit = request.max_body;
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -190,6 +254,9 @@ Exchange send(const HostConfig &config, const Running &running, Received &got)
     out.retry_after_ms = got.retry_after_ms;
     out.body           = got.body.c_str();
     out.length         = got.body.size();
+    if (const char *dir = std::getenv("SIM_RECORD"); dir != nullptr && result == CURLE_OK) {
+        record(dir, url, out);
+    }
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
     return out;

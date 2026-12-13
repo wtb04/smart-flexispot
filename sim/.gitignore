@@ -3,3 +3,6 @@ build-*/
 build*/
 shots/
 sim.env
+# What sim/shots.sh --record kept of the live feeds: replayed for the README's
+# pictures, and kept out of git, as the aircraft photos are their photographers'.
+fixtures/recorded/

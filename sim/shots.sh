@@ -1,11 +1,29 @@
 #!/bin/sh
-# The README's pictures, from the simulator: the radar over Schiphol, the calendar
-# without work, 9:41 on the clock. One at a time, as the feeds turn a crowd away.
+# The README's pictures, from the simulator, the same each time they are taken:
+# the timetable from fixtures/calendar, the sky over Schiphol as it was recorded
+# in fixtures/recorded, the weather of Sunday 25 October 2026 at 17:15, which
+# is when the simulator thinks it is, and 9:41 on the clock.
+#
+#   sim/shots.sh            the pictures, from what was recorded, reaching nothing
+#   sim/shots.sh --record   the pictures from the live sky, kept to replay after
+#
+# One at a time, as the feeds turn a crowd away.
 cd "$(dirname "$0")" || exit 1
 S=../docs/screenshots
+R=fixtures/recorded
 export SIM_HOME=52.3105,4.7683
 export SIM_CLOCK=9:41  # the same time in every picture
-export SIM_NO_WORK=1  # the timetable alone, never the work calendar
+export SIM_NOW=2026-10-25T17:15  # Sunday, when the weather in fixtures/weather was recorded
+export TZ=Europe/Amsterdam
+export SIM_CALENDAR_FILES=fixtures/calendar  # never anybody's own timetable
+export SIM_WEATHER_FILES=fixtures/weather
+if [ "${1:-}" = "--record" ]; then
+    rm -rf "$R" && mkdir -p "$R"
+    export SIM_RECORD=$R
+else
+    [ -n "$(ls "$R" 2>/dev/null)" ] || { echo "nothing recorded in sim/$R: run sim/shots.sh --record once" >&2; exit 1; }
+    export SIM_REPLAY=$R
+fi
 # the episode past its intro, which its Skip in the bar would cover the title of
 ./build/sim --press amm --page 0 --pick-above 5000 --wait 7000 --tap 1035,64 --shot 16 --out $S/home.png >/dev/null 2>&1
 ./build/sim --press am --page 0 --pick-above 5000 --shot 16 --out $S/home-music.png >/dev/null 2>&1
