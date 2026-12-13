@@ -96,7 +96,7 @@ Purely because it's fun: everything flying within 20 to 160 km on a map of the c
 
 ![The calendar](docs/screenshots/calendar.png)
 
-The next thing on my iCal feeds (mine come from [CalendarChanger](https://github.com/wtb04/CalendarChanger)) with a countdown, and with a journey planner, when to leave: every leg by bike, train, bus or on foot, with delays as they come in.
+The next thing on my iCal feeds (mine come from [CalendarChanger](https://github.com/wtb04/calendarchanger)) with a countdown, and with a journey planner, when to leave: every leg by bike, train, bus or on foot, with delays as they come in.
 
 ### Focus
 
