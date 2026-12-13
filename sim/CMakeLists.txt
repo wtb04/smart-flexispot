@@ -12,7 +12,15 @@ set(ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-find_package(ZLIB REQUIRED)  # the screenshots' PNGs
+# The screenshots' PNGs, packed by zlib 1.3.1 built here rather than the
+# system's, whose deflate on macOS packs the same picture into other bytes than
+# Linux's, so a picture taken on a Mac and in CI is the same file.
+include(FetchContent)
+set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(zlib URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+                     URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+                     DOWNLOAD_EXTRACT_TIMESTAMP ON EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(zlib)
 find_package(CURL REQUIRED)  # the live feeds
 
 # The LVGL the firmware builds with: the IDF component manager's copy once a
@@ -32,6 +40,10 @@ else()
     FetchContent_MakeAvailable(lvgl)
 endif()
 target_link_libraries(lvgl PUBLIC PkgConfig::SDL2)
+# No fused multiply-add, which clang on Apple silicon makes of a * b + c and gcc
+# on CI's x86 does not: rounded once rather than twice, a blur or a gradient
+# came out a shade apart, and the README's pictures with it.
+target_compile_options(lvgl PUBLIC -ffp-contract=off)
 target_compile_definitions(lvgl PUBLIC LV_INV_BUF_SIZE=64)  # as the firmware's CMakeLists.txt
 
 set(UI_DIR ${ROOT}/components/ui)
@@ -93,7 +105,7 @@ target_include_directories(sim PRIVATE
     ${ROOT}/components/units/include
     ${CJSON_DIR}
     ${CMAKE_BINARY_DIR}/stb)
-target_link_libraries(sim PRIVATE lvgl ZLIB::ZLIB CURL::libcurl)
+target_link_libraries(sim PRIVATE lvgl zlibstatic CURL::libcurl)
 
 # `cmake --build sim/build --target screenshots`: the main views, offline and
 # the same each time, into sim/build/screenshots, as CI keeps them.
