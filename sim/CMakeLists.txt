@@ -65,6 +65,14 @@ set(PARSERS ${ROOT}/components/ical/ical_parse.cpp ${ROOT}/components/travel/tra
     ${ROOT}/components/hass/hass_protocol.cpp ${CJSON_DIR}/cJSON.c
     ${ROOT}/components/claude/claude.cpp ${ROOT}/components/claude/claude_sessions.cpp)
 
+# stb_image decodes the aircraft photos, the same on every system, so a
+# picture comes out the same on macOS as in CI. That one file, as it was then.
+set(STB_IMAGE ${CMAKE_BINARY_DIR}/stb/stb_image.h)
+if(NOT EXISTS ${STB_IMAGE})
+    file(DOWNLOAD https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_image.h
+         ${STB_IMAGE} EXPECTED_HASH SHA256=dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020)
+endif()
+
 add_executable(sim ${SIM_SOURCES} ${UI_SOURCES} ${ROOM_LAYOUT} ${PARSERS} ${NET_CORE})
 target_include_directories(sim PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/shim
@@ -83,11 +91,9 @@ target_include_directories(sim PRIVATE
     ${ROOT}/components/travel ${ROOT}/components/travel/include
     ${ROOT}/components/weather ${ROOT}/components/weather/include
     ${ROOT}/components/units/include
-    ${CJSON_DIR})
+    ${CJSON_DIR}
+    ${CMAKE_BINARY_DIR}/stb)
 target_link_libraries(sim PRIVATE lvgl ZLIB::ZLIB CURL::libcurl)
-if(APPLE)
-    target_link_libraries(sim PRIVATE "-framework CoreFoundation" "-framework CoreGraphics" "-framework ImageIO")
-endif()
 
 # `cmake --build sim/build --target screenshots`: the main views, offline and
 # the same each time, into sim/build/screenshots, as CI keeps them.

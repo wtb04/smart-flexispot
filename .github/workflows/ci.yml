@@ -204,6 +204,81 @@ jobs:
           name: screenshots
           path: sim/build/screenshots/
 
+  # The README's pictures again, the same every time: sim/shots.sh replays the
+  # sky recorded in the private smart-flexispot-fixtures repo, and when they
+  # come out different the new ones go onto the branch. A fork's pull request
+  # has no key to the fixtures, so this leaves it out.
+  readme-pictures:
+    name: README pictures
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: The recorded sky
+        env:
+          KEY: ${{ secrets.FIXTURES_DEPLOY_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::no FIXTURES_DEPLOY_KEY secret"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/fixtures
+          chmod 600 ~/.ssh/fixtures
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/fixtures -o IdentitiesOnly=yes" \
+            git clone -q --depth 1 git@github.com:wtb04/smart-flexispot-fixtures.git "$RUNNER_TEMP/fixtures"
+          rm -f ~/.ssh/fixtures
+          mkdir -p sim/fixtures/recorded
+          cp "$RUNNER_TEMP"/fixtures/*.answer sim/fixtures/recorded/
+
+      - name: Install SDL, curl, zlib, ccache, exiftool and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libcurl4-openssl-dev zlib1g-dev pkg-config xvfb ccache \
+            libimage-exiftool-perl
+
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-sim-${{ github.sha }}
+          restore-keys: ccache-sim-
+
+      - name: Build
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+        run: |
+          cmake -S sim -B sim/build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build sim/build -j "$(nproc)"
+
+      - name: The pictures
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" sh sim/shots.sh
+          sh tools/strip_metadata.sh
+
+      - name: Onto the branch, when they changed
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git diff --quiet -- docs/screenshots; then
+            echo "The pictures are as they were." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git diff --stat -- docs/screenshots >> "$GITHUB_STEP_SUMMARY"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots
+          git commit -q -m "Take the README's pictures again"
+          git push -q origin "HEAD:$BRANCH"
+
   # The companion's firmware, which nothing else builds.
   companion:
     name: Companion firmware

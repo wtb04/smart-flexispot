@@ -110,4 +110,7 @@ and 9:41 in the top bar. The sky over Schiphol, the routes and the photos come
 from `sim/fixtures/recorded`, which is kept out of git, as the photos are their
 photographers'. `sim/shots.sh --record` takes the pictures from the live sky
 and keeps what it was sent there, so it needs something in the sky; run it once
-on a new machine, or for a new sky.
+on a new machine, or for a new sky, and put what it kept in the private
+`wtb04/smart-flexispot-fixtures` repository, where CI takes it from: its README
+pictures job takes them again on every pull request and on main, and commits
+them to the branch when they came out different.

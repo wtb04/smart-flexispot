@@ -18,9 +18,25 @@
 #include <vector>
 #include <ctime>
 
-#if __APPLE__
-#include <CoreGraphics/CoreGraphics.h>
-#include <ImageIO/ImageIO.h>
+// The photos are decoded by stb_image on every system, and scaled here, so a
+// picture of the panel comes out the same on macOS as in CI on Linux.
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Weverything"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wall"
+#pragma GCC diagnostic ignored "-Wextra"
+#endif
+#include "stb_image.h"
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
 #endif
 
 namespace radar {
@@ -234,7 +250,6 @@ std::vector<std::uint16_t> fetch_photo(const char *hex, int &width, int &height,
     if (std::getenv("SIM_NO_PHOTOS") != nullptr) {
         return pixels;
     }
-#if __APPLE__
     char url[128];
     std::snprintf(url, sizeof(url), "%s/pub/photos/hex/%s", radar::PHOTO_HOST, hex);
     const Answer lookup = get(url, {}, net::Priority::Tap, radar::PHOTO_AGENT);
@@ -253,40 +268,39 @@ std::vector<std::uint16_t> fetch_photo(const char *hex, int &width, int &height,
     if (image.status != 200) {
         return pixels;
     }
-    CFDataRef data = CFDataCreate(nullptr, reinterpret_cast<const UInt8 *>(image.body.data()),
-                                  static_cast<CFIndex>(image.body.size()));
-    CGImageSourceRef source = CGImageSourceCreateWithData(data, nullptr);
-    CGImageRef       picture =
-        source != nullptr ? CGImageSourceCreateImageAtIndex(source, 0, nullptr) : nullptr;
-    if (picture != nullptr) {
-        const double scale =
-            std::min(static_cast<double>(radar::PHOTO_MAX_W) / CGImageGetWidth(picture),
-                     static_cast<double>(radar::PHOTO_MAX_H) / CGImageGetHeight(picture));
-        width  = static_cast<int>(CGImageGetWidth(picture) * std::min(scale, 1.0));
-        height = static_cast<int>(CGImageGetHeight(picture) * std::min(scale, 1.0));
-        std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * height * 4);
-        CGColorSpaceRef           space = CGColorSpaceCreateDeviceRGB();
-        CGContextRef              context =
-            CGBitmapContextCreate(rgba.data(), width, height, 8, width * 4, space,
-                                  kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
-        CGContextDrawImage(context, CGRectMake(0, 0, width, height), picture);
-        pixels.resize(static_cast<std::size_t>(width) * height);
-        for (std::size_t i = 0; i < pixels.size(); ++i) {
-            const std::uint8_t *p = &rgba[i * 4];
-            pixels[i] =
-                static_cast<std::uint16_t>((p[0] >> 3) << 11 | (p[1] >> 2) << 5 | (p[2] >> 3));
+    int            w = 0, h = 0, channels = 0;
+    unsigned char *rgb = stbi_load_from_memory(reinterpret_cast<const unsigned char *>(image.body.data()),
+                                               static_cast<int>(image.body.size()), &w, &h, &channels, 3);
+    if (rgb == nullptr) {
+        return pixels;
+    }
+    // Fitted inside the panel's size, never enlarged, each pixel the average
+    // of the ones it covers.
+    const double scale = std::min({static_cast<double>(radar::PHOTO_MAX_W) / w,
+                                   static_cast<double>(radar::PHOTO_MAX_H) / h, 1.0});
+    width  = std::max(1, static_cast<int>(w * scale));
+    height = std::max(1, static_cast<int>(h * scale));
+    pixels.resize(static_cast<std::size_t>(width) * height);
+    for (int y = 0; y < height; ++y) {
+        const int y0 = static_cast<int>(static_cast<long long>(y) * h / height);
+        const int y1 = std::max(y0 + 1, static_cast<int>(static_cast<long long>(y + 1) * h / height));
+        for (int x = 0; x < width; ++x) {
+            const int     x0 = static_cast<int>(static_cast<long long>(x) * w / width);
+            const int     x1 = std::max(x0 + 1, static_cast<int>(static_cast<long long>(x + 1) * w / width));
+            unsigned long sum[3] = {0, 0, 0};
+            for (int sy = y0; sy < y1; ++sy) {
+                const unsigned char *row = rgb + (static_cast<std::size_t>(sy) * w + x0) * 3;
+                for (int sx = x0; sx < x1; ++sx, row += 3) {
+                    sum[0] += row[0], sum[1] += row[1], sum[2] += row[2];
+                }
+            }
+            const unsigned long n = static_cast<unsigned long>(y1 - y0) * (x1 - x0);
+            const unsigned      r = sum[0] / n, g = sum[1] / n, b = sum[2] / n;
+            pixels[static_cast<std::size_t>(y) * width + x] =
+                static_cast<std::uint16_t>((r >> 3) << 11 | (g >> 2) << 5 | (b >> 3));
         }
-        CGContextRelease(context);
-        CGColorSpaceRelease(space);
-        CGImageRelease(picture);
     }
-    if (source != nullptr) {
-        CFRelease(source);
-    }
-    CFRelease(data);
-#else
-    (void)hex, (void)width, (void)height;
-#endif
+    stbi_image_free(rgb);
     return pixels;
 }
 } // namespace live
