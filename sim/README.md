@@ -66,6 +66,16 @@ from the same address. `SIM_WEATHER_FILES=folder` reads answers recorded there
 instead: Open-Meteo's `forecast.json`, Buienradar's `rain.txt` and MeteoAlarm's
 `warnings.xml`, the last for `SIM_HOME`. Without it Home's weather stays empty.
 
+`SIM_CALENDAR_FILES=folder` reads each feed from `folder/<name>.ics`, Lectures,
+Practicals, Exams, Other and Work, in place of the timetable; a feed without a
+file stays empty. `SIM_NOW=2026-10-25T17:15` starts the simulator's clock there,
+in local time, and runs it on from it, so a calendar or a forecast from that day
+looks as it did then. `SIM_RECORD=folder` keeps every answer from the feeds in
+the folder, and keeps giving the first one again, so everything after it sees
+the same sky; `SIM_REPLAY=folder` answers from what was kept there and reaches
+nothing at all. A file there is named by a hash of its address, never the
+address itself, which can carry a key.
+
 `sim/sim.env`, gitignored, is read by `run.sh`:
 
 ```sh
@@ -93,6 +103,14 @@ sim/run.sh --press amm --page 0 --shot 3   # the home page with a Jellyfin episo
 ```
 
 `sim/shots.sh` takes every picture in the README again, into
-`docs/screenshots`: the radar over Schiphol, the calendar without the work
-feed, and 9:41 on the clock. It runs live, so the sky needs to have something
-in it.
+`docs/screenshots`, the same each time: the timetable from
+`sim/fixtures/calendar`, the weather from `sim/fixtures/weather`, the
+simulator's clock on Sunday 25 October 2026 at 17:15 when those were recorded,
+and 9:41 in the top bar. The sky over Schiphol, the routes and the photos come
+from `sim/fixtures/recorded`, which is kept out of git, as the photos are their
+photographers'. `sim/shots.sh --record` takes the pictures from the live sky
+and keeps what it was sent there, so it needs something in the sky; run it once
+on a new machine, or for a new sky, and put what it kept in the private
+`wtb04/smart-flexispot-fixtures` repository, where CI takes it from: its README
+pictures job takes them again on every pull request and on main, and commits
+them to the branch when they came out different.

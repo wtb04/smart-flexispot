@@ -1,0 +1,1 @@
+../../../components/weather/test/buienradar_rain.txt

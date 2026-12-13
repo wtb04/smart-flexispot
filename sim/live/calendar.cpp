@@ -55,16 +55,39 @@ bool starts_with(const char *text, const char *prefix)
     return true;
 }
 
+// SIM_CALENDAR_FILES=DIR: each feed from DIR/<name>.ics in place of the
+// timetable, as the README's pictures take it; a feed without a file is empty.
+live::Answer from_file(const char *dir, const char *name)
+{
+    live::Answer got;
+    if (std::FILE *f = std::fopen((std::string(dir) + "/" + name + ".ics").c_str(), "rb")) {
+        char buffer[4096];
+        for (std::size_t n; (n = std::fread(buffer, 1, sizeof(buffer), f)) > 0;) {
+            got.body.append(buffer, n);
+        }
+        std::fclose(f);
+        got.status = 200;
+    } else {
+        got.status = 404;
+    }
+    return got;
+}
+
 int fetch_feed(int index, std::vector<Event> &into)
 {
-    const Feed &feed = FEEDS[index];
+    const Feed &feed  = FEEDS[index];
+    const char *files = std::getenv("SIM_CALENDAR_FILES");
     // SIM_NO_WORK: the timetable alone, for screenshots.
     const bool skipped = feed.url != nullptr && std::getenv("SIM_NO_WORK") != nullptr;
-    if (skipped || (feed.url != nullptr && feed.url[0] == '\0') || (feed.url == nullptr && HOST[0] == '\0')) {
+    if (files == nullptr &&
+        (skipped || (feed.url != nullptr && feed.url[0] == '\0') || (feed.url == nullptr && HOST[0] == '\0'))) {
         return -1;
     }
     const std::string url = feed.url != nullptr ? std::string(feed.url) : std::string(HOST) + "/" + feed.name;
-    live::Answer      got = live::get(url);
+    live::Answer      got = files != nullptr ? from_file(files, feed.name) : live::get(url);
+    if (files != nullptr && got.status == 404) {
+        return 0;
+    }
     if (got.status != 200) {
         std::printf("W (ical) %s: %d\n", feed.name, got.status);
         return -1;
